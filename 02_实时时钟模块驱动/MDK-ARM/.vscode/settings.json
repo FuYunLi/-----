@@ -1,0 +1,13 @@
+{
+    "files.associations": {
+        "com_debug.h": "c",
+        "usart.h": "c",
+        "app_freertos.h": "c",
+        "inf_key.h": "c",
+        "gpio.h": "c",
+        "inf_touch.h": "c",
+        "task.h": "c",
+        "inf_mic.h": "c",
+        "inf_ds1302z.h": "c"
+    }
+}

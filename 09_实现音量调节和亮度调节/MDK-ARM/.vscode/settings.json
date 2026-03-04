@@ -1,0 +1,21 @@
+{
+    "files.associations": {
+        "com_debug.h": "c",
+        "usart.h": "c",
+        "app_freertos.h": "c",
+        "inf_key.h": "c",
+        "gpio.h": "c",
+        "inf_touch.h": "c",
+        "task.h": "c",
+        "inf_mic.h": "c",
+        "inf_ds1302z.h": "c",
+        "inf_dht11.h": "c",
+        "inf_nv020d.h": "c",
+        "inf_led.h": "c",
+        "app_datetime.h": "c",
+        "freertos.h": "c",
+        "utility": "c",
+        "app_show.h": "c",
+        "app_switch.h": "c"
+    }
+}

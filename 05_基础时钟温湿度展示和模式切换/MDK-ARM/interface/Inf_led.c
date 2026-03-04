@@ -1,0 +1,223 @@
+#include "Inf_led.h"
+
+// 设计数组 保存时钟对应的数字
+uint16_t led_clk_h_s[3] = {0x0000, 0x0006, 0x007b};
+uint16_t led_clk_h_g[10] = {0x1f80, 0x0300, 0x2d80, 0x2780, 0x3300, 0x3680, 0x3e80, 0x0380, 0x3f80, 0x3780};
+
+uint16_t led_clk_m_s[10] = {0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f};
+uint16_t led_clk_m_g[10] = {0x1f80, 0x0300, 0x2d80, 0x2780, 0x3300, 0x3680, 0x3e80, 0x0380, 0x3f80, 0x3780};
+
+// 温度的数组
+uint16_t led_th_s[10] = {0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f};
+uint16_t led_th_g[10] = {0x1f80, 0x0300, 0x2d80, 0x2780, 0x3300, 0x3680, 0x3e80, 0x0380, 0x3f80, 0x3780};
+
+// 湿度的数组
+uint16_t led_hu_s[10] = {0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f};
+uint16_t led_hu_g[10] = {0x1f80, 0x0300, 0x2d80, 0x2780, 0x3300, 0x3680, 0x3e80, 0x0380, 0x3f80, 0x3780};
+
+/**
+ * @brief 控制总开关
+ *
+ */
+void Inf_led_start(void)
+{
+    HAL_GPIO_WritePin(P04_GPIO_Port, P04_Pin, GPIO_PIN_RESET);
+}
+
+/**
+ * @brief 关闭总开关
+ *
+ */
+void Inf_led_stop(void)
+{
+    HAL_GPIO_WritePin(P04_GPIO_Port, P04_Pin, GPIO_PIN_SET);
+}
+
+/**
+ * @brief 写入数据
+ *
+ * @param p00 VCCP00 电源控制
+ * @param p01 VCCP01 电源控制
+ * @param p02 VCCP02 电源控制
+ * @param data 两个驱动芯片的数据
+ */
+void Inf_led_write(uint8_t p00, uint8_t p01, uint8_t p02, uint32_t data)
+{
+
+    // 传输数据高位在前  先发的是后一个芯片 right
+    for (uint8_t i = 0; i < 32; i++)
+    {
+        if (data & (0x80000000 >> i))
+        {
+            LED_SDI_H;
+        }
+        else
+        {
+            LED_SDI_L;
+        }
+
+        LED_CLK_H;
+        LED_CLK_L;
+    }
+
+    // 关闭掉所有的灯   理论上彻底不会亮错误的灯
+    // LED_OEA_H;
+    // LED_OEB_H;
+    // 锁存数据  => 执行锁存之后  数据在芯片中生效 修改了out
+    LED_LE_H;
+    LED_LE_L;
+    // 打开所有的灯
+    // 切换VCCP00-02供电
+    HAL_GPIO_WritePin(VCCP00_GPIO_Port, VCCP00_Pin, (GPIO_PinState)p00);
+    HAL_GPIO_WritePin(VCCP01_GPIO_Port, VCCP01_Pin, (GPIO_PinState)p01);
+    HAL_GPIO_WritePin(VCCP02_GPIO_Port, VCCP02_Pin, (GPIO_PinState)p02);
+
+    // OE 使能
+    LED_OEA_L;
+    LED_OEB_L;
+}
+
+/**
+ * @brief 设置时钟
+ *
+ * @param h 小时
+ * @param m 分钟
+ */
+void Inf_led_set_clock(uint8_t h, uint8_t m, uint8_t flag)
+{
+    // 先让h亮5ms
+    uint8_t h_shi = h / 10;
+    uint8_t h_ge = h % 10;
+    uint16_t data = 0;
+    // 添加点对应的数值
+    if (flag)
+    {
+        data = led_clk_h_s[h_shi] + led_clk_h_g[h_ge] + 0x20;
+    }
+    else
+    {
+        data = led_clk_h_s[h_shi] + led_clk_h_g[h_ge];
+    }
+
+    Inf_led_write(0, 1, 1, data);
+    Inf_led_start();
+    vTaskDelay(5);
+
+    uint8_t m_shi = m / 10;
+    uint8_t m_ge = m % 10;
+
+    Inf_led_write(1, 0, 1, led_clk_m_s[m_shi] + led_clk_m_g[m_ge]);
+    vTaskDelay(5);
+}
+
+/**
+ * @brief 同时展示温湿度和闹钟
+ *
+ * @param h
+ * @param m
+ * @param flag
+ * @param temperature
+ * @param humidity
+ */
+void Inf_led_set_all(uint8_t h, uint8_t m, uint8_t flag, int8_t temperature, int8_t humidity, Show_type_Struct *show_type)
+{
+
+    uint32_t vccp02_data = 0x38;
+
+    // 一次性写入32位数据 => 先写高16位 => 先写right的数据
+    // 1. 拼接VCCP00导电时候的  32data值
+    // 1.1 湿度值=> 添加对应的单位符号0x4000
+    uint16_t data_right = led_hu_s[humidity / 10] + led_hu_g[humidity % 10] + 0x4000;
+    uint16_t am_pm_data = 0;
+    // 1.2 添加AM/PM的灯
+    if (show_type->is_12_hour)
+    {
+        if (show_type->is_pm)
+        {
+            am_pm_data = 0x8000;
+        }
+        else
+        {
+            am_pm_data = 0x4000;
+        }
+    }
+
+    // 1.3 时钟的小时 添加对应的点
+    uint16_t data_left = 0;
+    if (flag)
+    {
+        data_left = led_clk_h_s[h / 10] + led_clk_h_g[h % 10] + am_pm_data + 0x20;
+    }
+    else
+    {
+        data_left = led_clk_h_s[h / 10] + led_clk_h_g[h % 10] + am_pm_data;
+    }
+
+    // 1.4 5天闹钟标识
+    if (show_type->is_alarm_five_day)
+    {
+        data_right += 0x8000;
+    }
+
+    // 一次写入32位数据 => 两边都会亮
+    Inf_led_write(0, 1, 1, (data_right << 16) | data_left);
+    vTaskDelay(5);
+    // 2. 拼接VCCP01导电时候的  32data值
+
+    // 2.0 区分摄氏度和华氏度
+    uint16_t temperature_data = 0;
+    if (show_type->is_celsius)
+    {
+        temperature_data = 0x4000;
+    }
+    else
+    {
+        temperature_data = 0x8000;
+    }
+
+    // 2.1 拼接温度 => 添加对应的摄氏度符号
+    // 只保留数据的十位和个位  并且是整数
+    if (temperature < 0)
+    {
+        temperature = -temperature;
+        // 需要点亮符号
+        vccp02_data += 0x02;
+    }
+    if (temperature > 99)
+    {
+        temperature -= 100;
+        // 点亮百位
+        vccp02_data += 0x05;
+    }
+
+    data_right = led_th_s[temperature / 10] + led_th_g[temperature % 10] + temperature_data;
+
+    // 2.2 拼接分钟
+    data_left = led_clk_m_s[m / 10] + led_clk_m_g[m % 10];
+
+    // 2.3 添加闹钟标识
+    uint16_t alarm_data = 0;
+    if (show_type->is_alarm_1)
+    {
+        alarm_data += 0x4000;
+    }
+    if (show_type->is_alarm_2)
+    {
+        alarm_data += 0x8000;
+    }
+    data_left += alarm_data;
+
+    // 一次性写入32位数据 => 两边都会亮
+    Inf_led_write(1, 0, 1, (data_right << 16) | data_left);
+    vTaskDelay(5);
+
+    // 3. VCCP02供电时电亮的灯
+    Inf_led_write(1, 1, 0, (vccp02_data << 16));
+    vTaskDelay(5);
+    // 特殊灯 充电标识
+    if (show_type->is_charging)
+    {
+        // 拉低P03
+        HAL_GPIO_WritePin(P03_GPIO_Port, P03_Pin, GPIO_PIN_RESET);
+    }
+}
